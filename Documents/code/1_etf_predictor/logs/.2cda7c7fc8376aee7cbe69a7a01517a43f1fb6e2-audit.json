@@ -1,0 +1,15 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "/Users/user/Documents/code/1_etf_predictor/logs/.2cda7c7fc8376aee7cbe69a7a01517a43f1fb6e2-audit.json",
+    "files": [
+        {
+            "date": 1779297506507,
+            "name": "/Users/user/Documents/code/1_etf_predictor/logs/application-2026-05-21.log",
+            "hash": "e5482259ba0e846c447343d85b08c89649ae3e730b4a1b7d5b59505f35a9392f"
+        }
+    ],
+    "hashType": "sha256"
+}

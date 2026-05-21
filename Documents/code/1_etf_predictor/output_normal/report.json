@@ -1,0 +1,56 @@
+{
+  "timestamp": "2026-05-15 20:33:45",
+  "score": {
+    "total_score": 31.2,
+    "adjustment_probability": 18.2,
+    "action": "🟢 正常持仓，可逢低布局",
+    "action_level": "normal",
+    "dimension_scores": {
+      "market_position": 55,
+      "policy_event": 30,
+      "etf_flow": 20,
+      "investor_structure": 30,
+      "volume_price": 25
+    },
+    "reasons": [
+      "市场处于高位(点位4458.96, 乖离率2.37%)",
+      "资金流向平衡"
+    ]
+  },
+  "metrics": {
+    "etf": {
+      "daily_net_inflow": -35.81,
+      "consecutive_outflow_days": 1,
+      "weekly_share_change_pct": 1.51,
+      "broad_vs_thematic": "mixed",
+      "total_broad_outflow_5d": -120.45,
+      "alert_level": "normal"
+    },
+    "investor": {
+      "institution_net": 15.41,
+      "retail_net": -53.51,
+      "big_household_net": -0.16,
+      "signal_type": "neutral",
+      "description": "资金流向平衡"
+    },
+    "market": {
+      "current_index": 4458.96,
+      "consecutive_rise_days": 1,
+      "bias_rate": 2.37,
+      "is_high_position": true,
+      "pe_ratio": null
+    },
+    "northbound": {
+      "latest": 34.56,
+      "last5_sum": -37.03,
+      "alert_level": "normal",
+      "description": "北向资金单日+34.6亿，近5日合计-37.0亿"
+    },
+    "volume_price": {
+      "divergence_type": "none",
+      "volume_trend": "flat",
+      "price_trend": "rising",
+      "description": "量价同步"
+    }
+  }
+}

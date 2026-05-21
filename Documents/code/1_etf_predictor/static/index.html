@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ETF 赎回预警系统</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+
+        .control-panel {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .control-panel label {
+            font-weight: 600;
+            color: #333;
+        }
+
+        .control-panel select {
+            padding: 12px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 16px;
+            background: white;
+            cursor: pointer;
+            transition: border-color 0.3s;
+        }
+
+        .control-panel select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .control-panel button {
+            padding: 12px 32px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .control-panel button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .control-panel button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .control-panel button.live-btn {
+            background: linear-gradient(135deg, #2e7d32 0%, #388e3c 100%);
+        }
+
+        .control-panel button.live-btn:hover {
+            box-shadow: 0 4px 12px rgba(46, 125, 50, 0.4);
+        }
+
+        .data-source-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: auto;
+        }
+
+        .data-source-badge.mock {
+            background: #e3f2fd;
+            color: #1565c0;
+        }
+
+        .data-source-badge.live {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .data-source-badge.hybrid {
+            background: #fff3e0;
+            color: #e65100;
+        }
+
+        .score-card {
+            background: white;
+            border-radius: 16px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+        }
+
+        .score-card.danger { border-left: 6px solid #c62828; }
+        .score-card.warning { border-left: 6px solid #f57f17; }
+        .score-card.caution { border-left: 6px solid #f9a825; }
+        .score-card.normal { border-left: 6px solid #2e7d32; }
+
+        .score-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .score-timestamp {
+            color: #999;
+            font-size: 14px;
+        }
+
+        .score-main {
+            display: flex;
+            align-items: center;
+            gap: 40px;
+            margin-bottom: 20px;
+        }
+
+        .score-number {
+            font-size: 72px;
+            font-weight: bold;
+            line-height: 1;
+        }
+
+        .score-number.danger { color: #c62828; }
+        .score-number.warning { color: #f57f17; }
+        .score-number.caution { color: #f9a825; }
+        .score-number.normal { color: #2e7d32; }
+
+        .score-info h2 {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+            color: #333;
+        }
+
+        .score-info p {
+            color: #666;
+            margin-bottom: 4px;
+        }
+
+        .action-box {
+            background: #f5f5f5;
+            padding: 16px 20px;
+            border-radius: 8px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .reasons {
+            margin-top: 20px;
+        }
+
+        .reasons h3 {
+            font-size: 1rem;
+            color: #666;
+            margin-bottom: 12px;
+        }
+
+        .reasons ul {
+            list-style: none;
+            padding: 0;
+        }
+
+        .reasons li {
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+            color: #555;
+        }
+
+        .reasons li:last-child {
+            border-bottom: none;
+        }
+
+        .chart-container {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+        }
+
+        .chart-container h3 {
+            margin-bottom: 16px;
+            color: #333;
+            font-size: 1.2rem;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .error {
+            background: #ffebee;
+            border: 1px solid #ef5350;
+            color: #c62828;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 24px;
+        }
+
+        .warning {
+            background: #fff3e0;
+            border: 1px solid #ff9800;
+            color: #e65100;
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-top: 16px;
+            font-size: 14px;
+        }
+
+        .footer {
+            text-align: center;
+            color: rgba(255,255,255,0.8);
+            margin-top: 40px;
+            padding-bottom: 20px;
+        }
+
+        .footer a {
+            color: white;
+            text-decoration: none;
+        }
+
+        @media (max-width: 768px) {
+            .header h1 { font-size: 1.8rem; }
+            .control-panel { flex-direction: column; align-items: stretch; }
+            .control-group { width: 100%; justify-content: space-between; }
+            .score-main { flex-direction: column; text-align: center; }
+            .score-number { font-size: 56px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>ETF 赎回预警系统</h1>
+            <p>基于四维预警指标体系 + 五步法评分决策的A股指数下跌预判工具</p>
+        </div>
+
+        <div class="control-panel">
+            <div class="control-group">
+                <label for="mode">数据模式:</label>
+                <select id="mode" onchange="onModeChange()">
+                    <option value="mock">Mock 模拟</option>
+                    <option value="live">Live 实时</option>
+                </select>
+            </div>
+
+            <div class="control-group" id="scenarioGroup">
+                <label for="scenario">场景:</label>
+                <select id="scenario">
+                    <option value="mixed" selected>混合场景</option>
+                    <option value="normal">正常震荡</option>
+                    <option value="crash_top">高位避险型</option>
+                    <option value="panic_bottom">恐慌底部</option>
+                    <option value="structure_shift">结构迁移型</option>
+                </select>
+            </div>
+
+            <button id="analyzeBtn" onclick="analyze()">开始分析</button>
+
+            <span id="dataSourceBadge" class="data-source-badge mock">Mock 数据</span>
+        </div>
+
+        <div id="errorBox" class="error" style="display: none;"></div>
+
+        <div id="scoreCard" class="score-card normal" style="display: none;">
+            <div class="score-header">
+                <span id="timestampText" class="score-timestamp"></span>
+            </div>
+            <div class="score-main">
+                <div id="scoreNumber" class="score-number normal">--</div>
+                <div class="score-info">
+                    <h2 id="scoreTitle">综合评分</h2>
+                    <p>调整概率: <strong id="probability">--</strong>%</p>
+                    <div id="actionBox" class="action-box">等待分析...</div>
+                </div>
+            </div>
+            <div class="reasons">
+                <h3>评分理由:</h3>
+                <ul id="reasonsList"></ul>
+            </div>
+            <div id="warningBox" class="warning" style="display: none;">
+                ⚠️ 投资者结构数据暂无真实数据源，使用模拟数据
+            </div>
+        </div>
+
+        <div id="dashboardChart" class="chart-container">
+            <h3>评分仪表盘</h3>
+            <div id="dashboard" class="loading">点击"开始分析"生成图表</div>
+        </div>
+
+        <div id="flowChart" class="chart-container">
+            <h3>ETF 资金流向</h3>
+            <div id="flow" class="loading">点击"开始分析"生成图表</div>
+        </div>
+
+        <div id="backtestChart" class="chart-container">
+            <h3>历史回溯</h3>
+            <div id="backtest" class="loading">点击"开始分析"生成图表</div>
+        </div>
+
+        <div class="footer">
+            <p>ETF 赎回预警系统 v2.0 | <a href="/docs">API 文档</a></p>
+        </div>
+    </div>
+
+    <script>
+        function onModeChange() {
+            const mode = document.getElementById('mode').value;
+            const scenarioGroup = document.getElementById('scenarioGroup');
+            const badge = document.getElementById('dataSourceBadge');
+
+            if (mode === 'live') {
+                scenarioGroup.style.display = 'none';
+                badge.className = 'data-source-badge hybrid';
+                badge.textContent = '实时数据';
+            } else {
+                scenarioGroup.style.display = 'flex';
+                badge.className = 'data-source-badge mock';
+                badge.textContent = 'Mock 数据';
+            }
+        }
+
+        async function analyze() {
+            const btn = document.getElementById('analyzeBtn');
+            const mode = document.getElementById('mode').value;
+            const scenario = document.getElementById('scenario').value;
+            const errorBox = document.getElementById('errorBox');
+
+            // 显示加载状态
+            btn.disabled = true;
+            btn.textContent = '分析中...';
+            errorBox.style.display = 'none';
+
+            try {
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({mode: mode, scenario: scenario})
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || '请求失败: ' + response.status);
+                }
+
+                const data = await response.json();
+                renderResults(data);
+            } catch (error) {
+                errorBox.textContent = '分析失败: ' + error.message;
+                errorBox.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = mode === 'live' ? '刷新数据' : '开始分析';
+            }
+        }
+
+        function renderResults(data) {
+            const score = data.score;
+            const dataSource = data.data_source || 'mock';
+            const timestamp = data.timestamp || '';
+
+            // 更新数据源徽章
+            const badge = document.getElementById('dataSourceBadge');
+            if (dataSource.includes('hybrid') || dataSource.includes('tushare')) {
+                badge.className = 'data-source-badge hybrid';
+                badge.textContent = '实时数据';
+            } else if (dataSource.includes('fallback')) {
+                badge.className = 'data-source-badge warning';
+                badge.textContent = '降级数据';
+            } else {
+                badge.className = 'data-source-badge mock';
+                badge.textContent = 'Mock 数据';
+            }
+
+            // 渲染时间戳
+            document.getElementById('timestampText').textContent = timestamp;
+
+            // 渲染评分卡片
+            const scoreCard = document.getElementById('scoreCard');
+            const scoreNumber = document.getElementById('scoreNumber');
+            const probability = document.getElementById('probability');
+            const actionBox = document.getElementById('actionBox');
+            const reasonsList = document.getElementById('reasonsList');
+
+            // 设置颜色类
+            const levelClass = score.action_level;
+            scoreCard.className = 'score-card ' + levelClass;
+            scoreNumber.className = 'score-number ' + levelClass;
+
+            // 更新内容
+            scoreNumber.textContent = Math.round(score.total_score);
+            probability.textContent = score.adjustment_probability;
+            actionBox.textContent = score.action;
+
+            // 渲染理由列表
+            reasonsList.innerHTML = score.reasons.map(r => '<li>' + r + '</li>').join('');
+            scoreCard.style.display = 'block';
+
+            // 显示投资者结构警告（实时模式下）
+            const warningBox = document.getElementById('warningBox');
+            if (dataSource.includes('hybrid') || dataSource.includes('live')) {
+                warningBox.style.display = 'block';
+            } else {
+                warningBox.style.display = 'none';
+            }
+
+            // 渲染图表
+            try {
+                Plotly.newPlot('dashboard', JSON.parse(data.charts.score_dashboard));
+                Plotly.newPlot('flow', JSON.parse(data.charts.flow_chart));
+                Plotly.newPlot('backtest', JSON.parse(data.charts.backtest));
+            } catch (e) {
+                console.error('图表渲染失败:', e);
+            }
+        }
+
+        // 页面加载时不自动分析，等待用户选择模式
+        window.onload = function() {
+            onModeChange();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+{
+  "timestamp": "2026-05-15 20:29:45",
+  "score": {
+    "total_score": 60.8,
+    "adjustment_probability": 70.3,
+    "action": "🟠 停止加仓，收紧止损",
+    "action_level": "warning",
+    "dimension_scores": {
+      "market_position": 20,
+      "policy_event": 60,
+      "etf_flow": 90,
+      "investor_structure": 85,
+      "volume_price": 25
+    },
+    "reasons": [
+      "政策/事件风险: 融资保证金比例上调至100%",
+      "政策/事件风险: 监管会议定调防大起大落",
+      "宽基ETF红色预警: 单日净流出994.0亿，连续5日流出",
+      "全面流出: 宽基+主题ETF同步净流出 → 资金离场",
+      "机构大幅净卖出599亿，散户净买入509亿 → 典型顶部结构",
+      "北向资金红色预警: 北向资金单日-55.0亿，近5日合计-393.4亿"
+    ]
+  },
+  "metrics": {
+    "etf": {
+      "daily_net_inflow": -994.03,
+      "consecutive_outflow_days": 5,
+      "weekly_share_change_pct": 51.11,
+      "broad_vs_thematic": "all_outflow",
+      "total_broad_outflow_5d": -4088.64,
+      "alert_level": "red"
+    },
+    "investor": {
+      "institution_net": -598.91,
+      "retail_net": 508.99,
+      "big_household_net": -120.09,
+      "signal_type": "danger",
+      "description": "机构大幅净卖出599亿，散户净买入509亿 → 典型顶部结构"
+    },
+    "market": {
+      "current_index": 4033.39,
+      "consecutive_rise_days": 1,
+      "bias_rate": -4.41,
+      "is_high_position": false,
+      "pe_ratio": null
+    },
+    "northbound": {
+      "latest": -55.0,
+      "last5_sum": -393.36,
+      "alert_level": "red",
+      "description": "北向资金单日-55.0亿，近5日合计-393.4亿"
+    },
+    "volume_price": {
+      "divergence_type": "none",
+      "volume_trend": "flat",
+      "price_trend": "falling",
+      "description": "量价同步"
+    }
+  }
+}

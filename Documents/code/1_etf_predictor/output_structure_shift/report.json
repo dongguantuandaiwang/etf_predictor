@@ -1,0 +1,59 @@
+{
+  "timestamp": "2026-05-15 20:30:05",
+  "score": {
+    "total_score": 50.2,
+    "adjustment_probability": 50.4,
+    "action": "🟡 提高警惕，观察为主",
+    "action_level": "caution",
+    "dimension_scores": {
+      "market_position": 30,
+      "policy_event": 40,
+      "etf_flow": 95,
+      "investor_structure": 30,
+      "volume_price": 25
+    },
+    "reasons": [
+      "政策/事件风险: 地缘冲突升级压制风险偏好",
+      "宽基ETF红色预警: 单日净流出180.3亿，连续30日流出",
+      "结构迁移: 宽基ETF流出但主题ETF流入 → 调仓非全面撤离",
+      "资金流向平衡",
+      "北向资金黄色预警: 北向资金单日-54.4亿，近5日合计-114.0亿"
+    ]
+  },
+  "metrics": {
+    "etf": {
+      "daily_net_inflow": -180.31,
+      "consecutive_outflow_days": 30,
+      "weekly_share_change_pct": 24.03,
+      "broad_vs_thematic": "broad_out_thematic_in",
+      "total_broad_outflow_5d": -1922.02,
+      "alert_level": "red"
+    },
+    "investor": {
+      "institution_net": 61.11,
+      "retail_net": 198.73,
+      "big_household_net": -67.02,
+      "signal_type": "neutral",
+      "description": "资金流向平衡"
+    },
+    "market": {
+      "current_index": 3484.26,
+      "consecutive_rise_days": 0,
+      "bias_rate": -0.23,
+      "is_high_position": false,
+      "pe_ratio": null
+    },
+    "northbound": {
+      "latest": -54.4,
+      "last5_sum": -114.03,
+      "alert_level": "yellow",
+      "description": "北向资金单日-54.4亿，近5日合计-114.0亿"
+    },
+    "volume_price": {
+      "divergence_type": "none",
+      "volume_trend": "increasing",
+      "price_trend": "falling",
+      "description": "量价同步"
+    }
+  }
+}

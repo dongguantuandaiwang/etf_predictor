@@ -1,0 +1,92 @@
+# 宽基ETF赎回预警系统配置
+# 支持 akshare / tushare / mock / hybrid 四种数据源
+
+# ==================== 数据源配置 ====================
+data_source:
+  provider: "hybrid" # mock | akshare | tushare | hybrid (混合模式)
+  tushare_token: "xxx"
+
+  # 混合模式下各数据类型的来源配置
+  sources:
+    etf_flow: "akshare" # ETF申赎数据 (Tushare不提供)
+    index_data: "akshare" # 指数行情 (需要高级权限)
+    northbound_flow: "tushare" # 北向资金
+    margin_balance: "tushare" # 两融余额
+    investor_flow: "mock" # 投资者结构 (无真实数据源)
+
+  # 数据获取配置
+  history_days: 60 # 历史数据天数
+
+# ==================== 监控标的 ====================
+etf_watchlist:
+  # 宽基ETF列表 (代码: 名称)
+  broad_based:
+    "510300": "华泰柏瑞沪深300ETF"
+    "510310": "易方达沪深300ETF"
+    "510050": "华夏上证50ETF"
+    "510500": "南方中证500ETF"
+    "512100": "南方中证1000ETF"
+    "159915": "易方达创业板ETF"
+
+  # 行业/主题ETF (用于判断结构迁移)
+  thematic:
+    "512480": "半导体ETF"
+    "512690": "酒ETF"
+    "513130": "恒生科技ETF"
+    "512400": "有色金属ETF"
+
+# ==================== 预警阈值 ====================
+thresholds:
+  # ETF资金流向
+  etf_outflow:
+    yellow: 50 # 单日净流出50亿 黄色预警
+    red: 300 # 单日净流出300亿 红色预警
+  consecutive_outflow:
+    yellow: 3 # 连续3天净流出
+    red: 7 # 连续7天净流出
+  weekly_decline:
+    yellow: 0.05 # 单周份额降幅5%
+    red: 0.15 # 单周份额降幅15%
+
+  # 投资者结构 (亿元)
+  institution_sell:
+    yellow: 200
+    red: 500
+  retail_buy:
+    yellow: 200
+    red: 500
+
+  # 北向资金
+  northbound_outflow:
+    yellow: 50
+    red: 100
+
+# ==================== 评分权重 ====================
+scoring:
+  # 五维度权重 (总和=1.0)
+  weights:
+    market_position: 0.20 # 市场位置
+    policy_event: 0.15 # 政策/事件
+    etf_flow: 0.30 # ETF流向 (权重最高)
+    investor_structure: 0.20 # 投资者结构
+    volume_price: 0.15 # 量价背离
+
+  # 评分阈值
+  danger: 80 # >80% 减仓
+  warning: 60 # 60-80% 停止加仓
+  caution: 40 # 40-60% 提高警惕
+  normal: 40 # <40% 正常持仓
+
+# ==================== 市场位置参数 ====================
+market:
+  index_code: "000001" # 上证指数
+  high_threshold: 4200 # 阶段性高位判断
+  consecutive_rise_days: 10 # 连续上涨天数阈值
+  bias_rate: 0.05 # 乖离率阈值 (5%)
+  pe_upper: 14.0 # 沪深300 PE 上阈值
+
+# ==================== 输出配置 ====================
+output:
+  dir: "./output"
+  formats: ["png", "html", "json"]
+  dpi: 150

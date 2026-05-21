@@ -1,0 +1,57 @@
+{
+  "timestamp": "2026-05-21 02:20:21",
+  "score": {
+    "total_score": 36.5,
+    "adjustment_probability": 25.4,
+    "action": "正常持有，密切观察指标变化",
+    "action_level": "normal",
+    "dimension_scores": {
+      "market_position": 55,
+      "policy_event": 30,
+      "etf_flow": 30,
+      "investor_structure": 30,
+      "volume_price": 40
+    },
+    "reasons": [
+      "市场处于高位(点位4296.72, 乖离率-0.51%)",
+      "宽基ETF黄色预警: 连续0日净流出",
+      "资金流向平衡"
+    ]
+  },
+  "metrics": {
+    "etf": {
+      "daily_net_inflow": 38.47,
+      "consecutive_outflow_days": 0,
+      "weekly_share_change_pct": 13.42,
+      "broad_vs_thematic": "mixed",
+      "total_broad_outflow_5d": 1073.86,
+      "alert_level": "yellow"
+    },
+    "investor": {
+      "institution_net": 0.54,
+      "retail_net": -53.56,
+      "big_household_net": 39.96,
+      "signal_type": "neutral",
+      "description": "资金流向平衡"
+    },
+    "market": {
+      "current_index": 4296.72,
+      "consecutive_rise_days": 1,
+      "bias_rate": -0.51,
+      "is_high_position": true,
+      "pe_ratio": null
+    },
+    "northbound": {
+      "latest": 17.78,
+      "last5_sum": -16.33,
+      "alert_level": "normal",
+      "description": "北向资金流入正常"
+    },
+    "volume_price": {
+      "divergence_type": "none",
+      "volume_trend": "flat",
+      "price_trend": "rising",
+      "description": "量价形态正常"
+    }
+  }
+}
