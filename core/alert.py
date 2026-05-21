@@ -1,282 +1,192 @@
-# -*- coding: utf-8 -*-
-from __future__ import print_function, unicode_literals
+"""预警报告生成器 V2.2 — 龙虎榜数据 + 统一缺失提示
 
+关键原则：
+1. 数据缺失的维度明确标注，绝不使用假数据填充
+2. 龙虎榜数据来源明确标注在投资者结构维度
+3. 所有非全维度场景统一提示格式
 """
-预警输出模块
-生成文本报告、JSON数据、HTML页面
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pandas as pd
+
+if TYPE_CHECKING:
+    from core.config import AppConfig
+
+logger = logging.getLogger(__name__)
+
+
+class AlertGenerator:
+    """预警报告生成器 — V2.2 龙虎榜版"""
+
+    DIM_ICONS = {
+        "danger": "🔴", "warning": "🟡",
+        "caution": "🟠", "stable": "🟢", "unknown": "⚪",
+    }
+
+    DIM_NAMES = {
+        "market_position": "市场位置",
+        "policy_event": "政策事件",
+        "etf_flow": "ETF资金流向",
+        "investor_structure": "投资者结构",
+        "volume_price": "量价关系",
+    }
+
+    def __init__(self, config: AppConfig | None = None) -> None:
+        self.config = config
+
+    def generate_text_report(self, score_result: dict) -> str:
+        """生成文本预警报告 — V2.2 龙虎榜版"""
+        score = score_result["total_score"]
+        prob = score_result["adjustment_probability"]
+        action = score_result["action"]
+        level = score_result["action_level"]
+        reasons = score_result["reasons"]
+        dims = score_result.get("dimension_scores", {})
+        weights = score_result.get("dimension_weights", {})
+        availability = score_result.get("availability", {})
+        disclaimer = score_result.get("disclaimer", "")
+        available_count = score_result.get("available_count", 0)
+        investor_source = score_result.get("investor_source", "")
+
+        icon = self.DIM_ICONS.get(level, "⚪")
+
+        report = f"""
+{'='*65}
+{icon} ETF 赎回预警分析报告 V2.2
+{'='*65}
+综合风险评分: {score}/100
+调整概率估算: {prob:.0f}%
+行动建议: {action}
+预警等级: {level.upper()}
+
+{'='*65}
+数据完整性声明
+{'='*65}
+可用维度: {available_count}/5
+{disclaimer}
+
+{'-'*65}
+五维评分详情 (✓=可用 ✗=缺失)
+{'-'*65}
 """
-import json
-from datetime import datetime
+        for dim, s in dims.items():
+            name = self.DIM_NAMES.get(dim, dim)
+            avail = availability.get(dim, False)
+            weight = weights.get(dim, 0.0)
+            marker = "✓" if avail else "✗"
 
-import numpy as np
+            # 投资者结构维度特殊标注数据来源
+            source_note = ""
+            if dim == "investor_structure" and avail and investor_source:
+                source_note = f" [{investor_source}]"
 
+            if avail and s is not None:
+                bar = "█" * int(s / 5) + "░" * (20 - int(s / 5))
+                report += f"  {marker} {name:<10} [{bar}] {s:.1f}  (权重:{weight:.1%}){source_note}\n"
+            else:
+                report += f"  {marker} {name:<10} [{' '*20}] --.-- (权重:0%)  [数据缺失]{source_note}\n"
 
-class NumpyEncoder(json.JSONEncoder):
-    """处理 numpy 类型的 JSON 编码器"""
+        report += f"""
+{'-'*65}
+主要预警理由
+{'-'*65}
+"""
+        for i, r in enumerate(reasons, 1):
+            report += f"  {i}. {r}\n"
 
-    def default(self, obj):
-        if isinstance(obj, np.integer):
-            return int(obj)
-        if isinstance(obj, np.floating):
-            return float(obj)
-        if isinstance(obj, np.ndarray):
-            return obj.tolist()
-        if isinstance(obj, np.bool_):
-            return bool(obj)
-        return super().default(obj)
+        report += f"""
+{'-'*65}
+数据源状态
+{'-'*65}
+"""
+        data_summary = score_result.get("data_summary", {})
+        for source_name, info in data_summary.items():
+            status_icon = "✅" if info.get("status") == "ok" else "❌"
+            records = info.get("records", 0)
+            error = info.get("error")
+            source_tag = f" [{info.get('source', '')}]" if info.get('source') else ""
+            if error:
+                report += f"  {status_icon} {source_name:<18} {records:>4} 条{source_tag}  [{error}]\n"
+            else:
+                report += f"  {status_icon} {source_name:<18} {records:>4} 条{source_tag}\n"
 
+        report += f"""
+{'='*65}
+分析时间: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')}
+数据源: {score_result.get('data_source', 'unknown')}
+版本: V2.2 龙虎榜数据诚信版
+{'='*65}
+"""
+        return report
 
-class AlertReporter:
-    """预警报告生成器"""
-
-    def __init__(self, score_result, metrics_bundle):
-        self.score = score_result
-        self.metrics = metrics_bundle
-        self.timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    def to_console(self):
-        """生成控制台彩色文本报告"""
-        lines = []
-        lines.append("=" * 60)
-        lines.append("📊 宽基ETF赎回预警报告  |  " + self.timestamp)
-        lines.append("=" * 60)
-
-        s = self.score
-        lines.append("")
-        lines.append("🎯 综合评分: " + str(s.total_score) + "/100")
-        lines.append("📉 调整概率: " + str(s.adjustment_probability) + "%")
-        lines.append("💡 操作建议: " + s.action)
-        sep = "─" * 60
-        lines.append(sep)
-
-        lines.append("")
-        lines.append("📐 五维度得分明细:")
-        for dim, val in s.dimension_scores.items():
-            bar = "█" * int(val / 5) + "░" * (20 - int(val / 5))
-            lines.append(
-                "   " + dim.ljust(20) + " " + bar + " " + str(round(val, 1)).rjust(5)
-            )
-
-        lines.append(sep)
-        lines.append("")
-        lines.append("🔍 关键指标快照:")
-
-        etf = self.metrics["etf"]
-        lines.append(
-            "   宽基ETF单日净流入: " + ("{:+.1f}".format(etf.daily_net_inflow)) + " 亿"
-        )
-        lines.append(
-            "   连续净流出天数:    " + str(etf.consecutive_outflow_days) + " 天"
-        )
-        lines.append(
-            "   近5日宽基总流出:   "
-            + ("{:+.1f}".format(etf.total_broad_outflow_5d))
-            + " 亿"
-        )
-        lines.append(
-            "   单周份额降幅:      "
-            + ("{:.2f}".format(etf.weekly_share_change_pct))
-            + "%"
-        )
-        lines.append("   宽基vs行业:        " + etf.broad_vs_thematic)
-
-        inv = self.metrics["investor"]
-        lines.append("")
-        lines.append(
-            "   机构净流入:        " + ("{:+.1f}".format(inv.institution_net)) + " 亿"
-        )
-        lines.append(
-            "   散户净流入:        " + ("{:+.1f}".format(inv.retail_net)) + " 亿"
-        )
-        lines.append(
-            "   大户净流入:        " + ("{:+.1f}".format(inv.big_household_net)) + " 亿"
-        )
-
-        mkt = self.metrics["market"]
-        lines.append("")
-        lines.append("   当前指数:          " + ("{:.1f}".format(mkt.current_index)))
-        lines.append("   连续上涨天数:      " + str(mkt.consecutive_rise_days) + " 天")
-        lines.append("   乖离率:            " + ("{:.2f}".format(mkt.bias_rate)) + "%")
-        lines.append(
-            "   是否高位:          " + ("是" if mkt.is_high_position else "否")
-        )
-
-        nb = self.metrics["northbound"]
-        lines.append("")
-        lines.append(
-            "   北向资金单日:      " + ("{:+.1f}".format(nb["latest"])) + " 亿"
-        )
-        lines.append(
-            "   北向近5日:         " + ("{:+.1f}".format(nb["last5_sum"])) + " 亿"
-        )
-
-        vp = self.metrics["volume_price"]
-        lines.append("")
-        lines.append("   量价关系:          " + vp.divergence_type)
-        lines.append("   量价描述:          " + vp.description)
-
-        lines.append(sep)
-        lines.append("")
-        lines.append("📝 评分理由:")
-        for i, reason in enumerate(s.reasons, 1):
-            lines.append("   " + str(i) + ". " + reason)
-
-        lines.append("")
-        lines.append("=" * 60)
-        return "\n".join(lines)
-
-    def to_json(self):
-        """生成JSON格式报告"""
-        data = {
-            "timestamp": self.timestamp,
-            "score": vars(self.score),
-            "metrics": {
-                "etf": vars(self.metrics["etf"]),
-                "investor": vars(self.metrics["investor"]),
-                "market": vars(self.metrics["market"]),
-                "northbound": self.metrics["northbound"],
-                "volume_price": vars(self.metrics["volume_price"]),
-            },
+    def generate_json_report(self, score_result: dict) -> dict:
+        from datetime import datetime
+        return {
+            "timestamp": datetime.now().isoformat(),
+            "version": "2.2.0",
+            "risk_level": score_result["action_level"],
+            "total_score": score_result["total_score"],
+            "adjustment_probability": score_result["adjustment_probability"],
+            "action": score_result["action"],
+            "dimension_scores": score_result.get("dimension_scores", {}),
+            "dimension_weights": score_result.get("dimension_weights", {}),
+            "availability": score_result.get("availability", {}),
+            "available_count": score_result.get("available_count", 0),
+            "missing_count": score_result.get("missing_count", 0),
+            "disclaimer": score_result.get("disclaimer", ""),
+            "investor_source": score_result.get("investor_source", ""),
+            "reasons": score_result.get("reasons", []),
+            "data_source": score_result.get("data_source", ""),
+            "data_summary": score_result.get("data_summary", {}),
         }
-        return json.dumps(data, ensure_ascii=False, indent=2, cls=NumpyEncoder)
 
-    def to_html(self):
-        """生成HTML报告"""
-        s = self.score
-        color_map = {
-            "danger": "#c62828",
-            "warning": "#f57f17",
-            "caution": "#f9a825",
-            "normal": "#2e7d32",
-        }
-        color = color_map.get(s.action_level, "#333")
+    def save_report(
+        self,
+        score_result: dict,
+        etf_flow: pd.DataFrame,
+        index_data: pd.DataFrame,
+        lhb_data: pd.DataFrame | None = None,
+        output_dir: str = "./output",
+        formats: list[str] | None = None,
+        data_source: str = "hybrid",
+    ) -> dict:
+        if formats is None:
+            formats = ["txt", "json"]
 
-        # 构建维度得分条
-        dim_bars = ""
-        for dim, val in s.dimension_scores.items():
-            width = val
-            dim_bars += '<div style="margin:8px 0;">'
-            dim_bars += '<div style="font-size:12px;color:#666;">' + dim + "</div>"
-            dim_bars += (
-                '<div style="background:#e0e0e0;border-radius:4px;height:20px;">'
+        output_path = Path(output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
+        date_str = pd.Timestamp.now().strftime("%Y%m%d")
+        results = {}
+
+        if "txt" in formats:
+            text_path = output_path / f"alert_{date_str}.txt"
+            text_path.write_text(self.generate_text_report(score_result), encoding="utf-8")
+            results["text"] = str(text_path)
+            logger.info(f"文本报告已保存: {text_path}")
+
+        if "html" in formats:
+            from utils.chart_builder import ChartBuilder
+            builder = ChartBuilder(output_dir=output_dir)
+            html_path = builder.build_full_report(
+                score_result=score_result,
+                etf_flow=etf_flow,
+                index_data=index_data,
+                lhb_data=lhb_data,
+                data_source=data_source,
             )
-            dim_bars += (
-                '<div style="background:'
-                + color
-                + ";width:"
-                + str(width)
-                + '%;height:100%;border-radius:4px;"></div>'
+            results["html"] = html_path
+
+        if "json" in formats:
+            import json
+            json_path = output_path / f"alert_{date_str}.json"
+            json_path.write_text(
+                json.dumps(self.generate_json_report(score_result), ensure_ascii=False, indent=2),
+                encoding="utf-8",
             )
-            dim_bars += "</div>"
-            dim_bars += (
-                '<div style="font-size:12px;text-align:right;">'
-                + str(round(val, 1))
-                + "/100</div>"
-            )
-            dim_bars += "</div>"
+            results["json"] = str(json_path)
 
-        # 构建评分理由
-        reasons_html = ""
-        for i, r in enumerate(s.reasons):
-            reasons_html += '<div class="reason">' + str(i + 1) + ". " + r + "</div>"
-
-        # HTML模板
-        html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
-        html += "<title>ETF赎回预警报告</title>"
-        html += "<style>"
-        html += 'body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width:800px; margin:40px auto; padding:20px; background:#f5f5f5; }'
-        html += ".card { background:white; border-radius:12px; padding:24px; margin-bottom:20px; box-shadow:0 2px 8px rgba(0,0,0,0.1); }"
-        html += ".header { font-size:24px; font-weight:bold; color:#333; margin-bottom:8px; }"
-        html += ".sub { color:#999; font-size:14px; }"
-        html += (
-            ".score-box { background:"
-            + color
-            + "; color:white; border-radius:12px; padding:24px; text-align:center; margin:20px 0; }"
-        )
-        html += ".score-num { font-size:48px; font-weight:bold; }"
-        html += ".score-label { font-size:18px; margin-top:8px; }"
-        html += ".prob { font-size:20px; margin-top:12px; }"
-        html += ".action { font-size:22px; font-weight:bold; margin-top:16px; padding:12px; background:rgba(255,255,255,0.2); border-radius:8px; }"
-        html += (
-            ".section-title { font-size:16px; font-weight:bold; color:#333; margin:16px 0 8px; border-left:4px solid "
-            + color
-            + "; padding-left:8px; }"
-        )
-        html += ".metric-row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #f0f0f0; font-size:14px; }"
-        html += ".metric-label { color:#666; }"
-        html += ".metric-value { font-weight:600; color:#333; }"
-        html += ".reason { padding:6px 0; font-size:14px; color:#555; }"
-        html += "</style></head><body>"
-
-        # 评分卡片
-        html += '<div class="card">'
-        html += '<div class="header">📊 宽基ETF赎回预警报告</div>'
-        html += '<div class="sub">生成时间: ' + self.timestamp + "</div>"
-        html += '<div class="score-box">'
-        html += '<div class="score-num">' + str(s.total_score) + "</div>"
-        html += '<div class="score-label">综合评分 / 100</div>'
-        html += (
-            '<div class="prob">调整概率: ' + str(s.adjustment_probability) + "%</div>"
-        )
-        html += '<div class="action">' + s.action + "</div>"
-        html += "</div></div>"
-
-        # 五维度得分
-        html += '<div class="card">'
-        html += '<div class="section-title">五维度得分</div>'
-        html += dim_bars
-        html += "</div>"
-
-        # 关键指标
-        html += '<div class="card">'
-        html += '<div class="section-title">关键指标</div>'
-        html += (
-            '<div class="metric-row"><span class="metric-label">宽基ETF单日净流入</span><span class="metric-value">'
-            + ("{:+.1f}".format(self.metrics["etf"].daily_net_inflow))
-            + " 亿</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">连续净流出天数</span><span class="metric-value">'
-            + str(self.metrics["etf"].consecutive_outflow_days)
-            + " 天</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">近5日宽基总流出</span><span class="metric-value">'
-            + ("{:+.1f}".format(self.metrics["etf"].total_broad_outflow_5d))
-            + " 亿</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">机构净流入</span><span class="metric-value">'
-            + ("{:+.1f}".format(self.metrics["investor"].institution_net))
-            + " 亿</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">散户净流入</span><span class="metric-value">'
-            + ("{:+.1f}".format(self.metrics["investor"].retail_net))
-            + " 亿</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">当前指数</span><span class="metric-value">'
-            + ("{:.1f}".format(self.metrics["market"].current_index))
-            + "</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">乖离率</span><span class="metric-value">'
-            + ("{:.2f}".format(self.metrics["market"].bias_rate))
-            + "%</span></div>"
-        )
-        html += (
-            '<div class="metric-row"><span class="metric-label">北向资金单日</span><span class="metric-value">'
-            + ("{:+.1f}".format(self.metrics["northbound"]["latest"]))
-            + " 亿</span></div>"
-        )
-        html += "</div>"
-
-        # 评分理由
-        html += '<div class="card">'
-        html += '<div class="section-title">评分理由</div>'
-        html += reasons_html
-        html += "</div>"
-
-        html += "</body></html>"
-        return html
+        return results

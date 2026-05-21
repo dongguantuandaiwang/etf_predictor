@@ -1,0 +1,97 @@
+# ETF 赎回预警系统 V2 配置
+
+# ==================== 数据库配置 ====================
+# 本地 SQLite（默认）
+database:
+  url: "sqlite:///data/etf_predictor.db"
+  echo: false                  # SQL 日志
+  pool_size: 5
+  max_overflow: 10
+
+# 云数据库 PostgreSQL（可选）
+# database:
+#   url: "postgresql://user:password@host:5432/etf_predictor"
+#   echo: false
+#   pool_size: 10
+#   max_overflow: 20
+
+# ==================== 数据源配置 ====================
+data_source:
+  provider: hybrid              # mock | akshare | tushare | hybrid
+  tushare_token: ""             # 从 Tushare 官网获取，或设置 TUSHARE_TOKEN 环境变量
+  history_days: 60              # 默认历史数据天数
+  request_timeout: 30           # API 请求超时（秒）
+  max_retries: 3                # 请求失败重试次数
+  retry_delay: 2.0              # 重试间隔（秒）
+  cache_enabled: true           # 启用内存缓存
+  cache_ttl: 300                # 缓存时间（秒）
+  
+  # 各数据源的数据源分配
+  sources:
+    etf_flow: akshare           # ETF 资金流向
+    index_data: akshare         # 指数行情
+    northbound_flow: akshare    # 北向资金
+    margin_balance: akshare     # 两融余额
+    investor_flow: mock         # 投资者结构（暂只支持 mock）
+
+# ==================== 评分权重配置 ====================
+scoring:
+  weights:
+    market_position: 0.20
+    policy_event: 0.15
+    etf_flow: 0.30
+    investor_structure: 0.20
+    volume_price: 0.15
+  danger: 80                    # 危险阈值
+  warning: 60                   # 预警阈值
+  caution: 40                   # 关注阈值
+
+# ==================== 预警阈值配置 ====================
+thresholds:
+  etf_outflow:
+    yellow: 50                  # 黄色预警：净流出 50 亿
+    red: 300                    # 红色预警：净流出 300 亿
+  consecutive_outflow:
+    yellow: 3                   # 连续 3 天净流出
+    red: 7                      # 连续 7 天净流出
+  weekly_decline:
+    yellow: 0.05                # 周跌幅 5%
+    red: 0.15                   # 周跌幅 15%
+  institution_sell:
+    yellow: 200                 # 机构净卖出 200 亿
+    red: 500                    # 机构净卖出 500 亿
+  retail_buy:
+    yellow: 200                 # 散户净买入 200 亿
+    red: 500                    # 散户净买入 500 亿
+  northbound_outflow:
+    yellow: 50                  # 北向净流出 50 亿
+    red: 100                    # 北向净流出 100 亿
+  high_threshold: 4200.0        # 高位点位
+  bias_rate: 0.05               # 偏离率
+  pe_upper: 14.0               # PE 上限
+
+# ==================== ETF 监控列表 ====================
+etf_watchlist:
+  broad_based:                  # 宽基 ETF
+    "510300": "华泰柏瑞沪深300ETF"
+    "510310": "易方达沪深300ETF"
+    "510050": "华夏上证50ETF"
+    "510500": "南方中证500ETF"
+    "512100": "南方中证1000ETF"
+    "159915": "易方达创业板ETF"
+  thematic:                     # 主题 ETF
+    "512480": "半导体ETF"
+    "512690": "酒ETF"
+    "513130": "恒生科技ETF"
+    "512400": "有色金属ETF"
+
+# ==================== 市场配置 ====================
+market:
+  index_code: "000001"          # 上证指数
+  consecutive_rise_days: 10     # 连涨天数阈值
+
+# ==================== 输出配置 ====================
+output:
+  dir: "./output"
+  formats: ["png", "html", "json"]
+  dpi: 150

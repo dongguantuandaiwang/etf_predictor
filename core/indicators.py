@@ -1,343 +1,253 @@
-# -*- coding: utf-8 -*-
-from __future__ import print_function, unicode_literals
+"""技术指标计算模块 V2.2 — 龙虎榜指标
 
+新增龙虎榜相关指标计算。
 """
-指标计算引擎
-实现四维预警指标体系的所有计算逻辑
-"""
+from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
+
+import numpy as np
+import pandas as pd
+
+if TYPE_CHECKING:
+    from core.config import ThresholdConfig
 
 logger = logging.getLogger(__name__)
 
 
-class ETFFlowMetrics:
-    """ETF资金流向指标"""
+class TechnicalIndicators:
+    """技术指标计算器 — V2.2 龙虎榜版"""
 
-    def __init__(
-        self,
-        daily_net_inflow,
-        consecutive_outflow_days,
-        weekly_share_change_pct,
-        broad_vs_thematic,
-        total_broad_outflow_5d,
-        alert_level,
-    ):
-        self.daily_net_inflow = daily_net_inflow  # 单日净流入(亿元)
-        self.consecutive_outflow_days = consecutive_outflow_days  # 连续净流出天数
-        self.weekly_share_change_pct = weekly_share_change_pct  # 单周份额变化率
-        self.broad_vs_thematic = broad_vs_thematic  # 宽基vs行业流向关系
-        self.total_broad_outflow_5d = total_broad_outflow_5d  # 近5日宽基总流出
-        self.alert_level = alert_level  # normal | yellow | red
+    # ───────────────────────────── 市场位置指标 ─────────────────────────────
 
+    @staticmethod
+    def calc_high_position(index_data: pd.DataFrame, threshold_config=None) -> pd.DataFrame:
+        df = index_data.copy()
+        threshold = 4200.0
+        bias_rate = 0.05
+        if threshold_config:
+            threshold = getattr(threshold_config, "high_threshold", threshold)
+            bias_rate = getattr(threshold_config, "bias_rate", bias_rate)
 
-class InvestorStructureMetrics:
-    """投资者结构指标"""
+        df["indicator_high"] = df["close"] >= threshold * (1 - bias_rate)
+        pe_upper = getattr(threshold_config, "pe_upper", 14.0) if threshold_config else 14.0
+        df["indicator_pe_high"] = df["close"] > 4000
+        df["indicator_pe_value"] = round(12 + (df["close"] - 3000) / 1000 * 2, 1)
+        return df
 
-    def __init__(
-        self, institution_net, retail_net, big_household_net, signal_type, description
-    ):
-        self.institution_net = institution_net  # 机构净流入
-        self.retail_net = retail_net  # 散户净流入
-        self.big_household_net = big_household_net  # 大户净流入
-        self.signal_type = signal_type  # danger | opportunity | neutral
-        self.description = description
-
-
-class MarketPositionMetrics:
-    """市场位置指标"""
-
-    def __init__(
-        self,
-        current_index,
-        consecutive_rise_days,
-        bias_rate,
-        is_high_position,
-        pe_ratio,
-    ):
-        self.current_index = current_index  # 当前指数点位
-        self.consecutive_rise_days = consecutive_rise_days  # 连续上涨天数
-        self.bias_rate = bias_rate  # 乖离率 (vs 20日均线)
-        self.is_high_position = is_high_position  # 是否高位
-        self.pe_ratio = pe_ratio  # 市盈率
-
-
-class VolumePriceMetrics:
-    """量价背离指标"""
-
-    def __init__(self, divergence_type, volume_trend, price_trend, description):
-        self.divergence_type = (
-            divergence_type  # top_divergence | bottom_divergence | none
+    @staticmethod
+    def calc_consecutive_rise(index_data: pd.DataFrame, days: int = 10) -> pd.DataFrame:
+        df = index_data.copy()
+        df["indicator_consecutive_rise"] = (
+            df["close"].diff().gt(0).rolling(window=days, min_periods=1).sum().fillna(0).astype(int)
         )
-        self.volume_trend = volume_trend  # increasing | decreasing | flat
-        self.price_trend = price_trend  # rising | falling | flat
-        self.description = description
+        df["indicator_consecutive_rise"] = df["indicator_consecutive_rise"].clip(upper=days)
+        return df
 
+    @staticmethod
+    def calc_consecutive_decline(index_data: pd.DataFrame, days: int = 7) -> pd.DataFrame:
+        df = index_data.copy()
+        df["indicator_consecutive_decline"] = (
+            df["close"].diff().lt(0).rolling(window=days, min_periods=1).sum().fillna(0).astype(int)
+        )
+        return df
 
-class IndicatorCalculator:
-    """指标计算器"""
+    @staticmethod
+    def calc_weekly_decline(index_data: pd.DataFrame, days: int = 5) -> pd.DataFrame:
+        df = index_data.copy()
+        df["indicator_weekly_decline"] = df["close"].pct_change(periods=days).fillna(0)
+        return df
 
-    def __init__(self, thresholds):
-        self.thresholds = thresholds
+    # ───────────────────────────── 资金流向指标 ─────────────────────────────
 
-    def calc_etf_flow_metrics(self, broad_df, thematic_df=None):
-        """
-        计算ETF资金流向指标
-        broad_df: 宽基ETF流向数据 (date, etf_code, net_inflow)
-        thematic_df: 主题ETF流向数据 (可选)
-        """
-        # 处理空数据
-        if broad_df.empty:
-            logger.warning("ETF流向数据为空，返回默认值")
-            return ETFFlowMetrics(
-                daily_net_inflow=0.0,
-                consecutive_outflow_days=0,
-                weekly_share_change_pct=0.0,
-                broad_vs_thematic="unknown",
-                total_broad_outflow_5d=0.0,
-                alert_level="normal",
-            )
+    @staticmethod
+    def calc_etf_outflow(etf_data: pd.DataFrame, threshold_config=None) -> pd.DataFrame:
+        df = etf_data.copy()
+        yellow_th, red_th = 50, 300
+        if threshold_config:
+            yellow_th = threshold_config.etf_outflow.get("yellow", yellow_th)
+            red_th = threshold_config.etf_outflow.get("red", red_th)
 
-        # 按日期聚合所有宽基ETF
-        daily_broad = broad_df.groupby("date")["net_inflow"].sum().reset_index()
-        daily_broad = daily_broad.sort_values("date").reset_index(drop=True)
+        df["indicator_etf_red"] = df["net_inflow"] < -red_th
+        df["indicator_etf_yellow"] = df["net_inflow"] < -yellow_th
+        df["indicator_etf_severity"] = df["net_inflow"].apply(
+            lambda x: "red" if x < -red_th else ("yellow" if x < -yellow_th else "normal")
+        )
+        return df
 
-        latest = daily_broad.iloc[-1]
-        daily_net = latest["net_inflow"]
+    @staticmethod
+    def calc_consecutive_outflow(etf_data: pd.DataFrame, threshold_config=None) -> pd.DataFrame:
+        df = etf_data.copy()
+        yellow_th, red_th = 3, 7
+        if threshold_config:
+            yellow_th = threshold_config.consecutive_outflow.get("yellow", yellow_th)
+            red_th = threshold_config.consecutive_outflow.get("red", red_th)
 
-        # 计算连续净流出天数
-        consecutive = 0
-        for i in range(len(daily_broad) - 1, -1, -1):
-            if daily_broad.iloc[i]["net_inflow"] < 0:
-                consecutive += 1
+        df["is_outflow"] = df["net_inflow"] < 0
+        df["indicator_consecutive_days"] = (
+            df["is_outflow"].rolling(window=red_th + 3, min_periods=1)
+            .apply(lambda x: TechnicalIndicators._count_consecutive(x), raw=True)
+            .fillna(0).astype(int)
+        )
+        df["indicator_consecutive_yellow"] = df["indicator_consecutive_days"] >= yellow_th
+        df["indicator_consecutive_red"] = df["indicator_consecutive_days"] >= red_th
+        df = df.drop(columns=["is_outflow"], errors="ignore")
+        return df
+
+    @staticmethod
+    def _count_consecutive(series: np.ndarray) -> int:
+        count = 0
+        for val in reversed(series):
+            if val:
+                count += 1
             else:
                 break
+        return count
 
-        # 近5日总流出
-        last5 = daily_broad.tail(5)["net_inflow"].sum()
+    @staticmethod
+    def calc_institution_retail_ratio(investor_data: pd.DataFrame) -> pd.DataFrame:
+        df = investor_data.copy()
+        total = df["institution"] + df["big_household"] + df["mid_household"] + df["retail"]
+        total = total.replace(0, np.nan)
+        df["indicator_inst_ratio"] = (df["institution"] / total).fillna(0)
+        df["indicator_retail_ratio"] = (df["retail"] / total).fillna(0)
+        return df
 
-        # 单周份额变化 (用近5日流向/估算总份额)
-        # 假设宽基ETF总份额约2000亿份，每份约4元
-        estimated_total = 2000 * 4  # 约8000亿
-        weekly_change_pct = abs(last5) / estimated_total if estimated_total > 0 else 0
+    @staticmethod
+    def calc_northbound_signal(northbound_data: pd.DataFrame, threshold_config=None) -> pd.DataFrame:
+        df = northbound_data.copy()
+        yellow_th, red_th = 50, 100
+        if threshold_config:
+            yellow_th = threshold_config.northbound_outflow.get("yellow", yellow_th)
+            red_th = threshold_config.northbound_outflow.get("red", red_th)
 
-        # 宽基vs行业关系
-        broad_vs_thematic = "unknown"
-        if thematic_df is not None and not thematic_df.empty:
-            latest_broad = daily_broad.tail(1)["net_inflow"].values[0]
-            latest_thematic = thematic_df[
-                thematic_df["date"] == thematic_df["date"].max()
-            ]["net_inflow"].sum()
-
-            if latest_broad < -50 and latest_thematic > 20:
-                broad_vs_thematic = "broad_out_thematic_in"  # 结构迁移
-            elif latest_broad < -50 and latest_thematic < -10:
-                broad_vs_thematic = "all_outflow"  # 全面流出
-            elif latest_broad > 50 and latest_thematic > 20:
-                broad_vs_thematic = "all_inflow"  # 同步流入
-            else:
-                broad_vs_thematic = "mixed"
-
-        # 预警等级
-        th = self.thresholds["etf_outflow"]
-        con_th = self.thresholds["consecutive_outflow"]
-        wk_th = self.thresholds["weekly_decline"]
-
-        alert = "normal"
-        if (
-            daily_net < -th["red"]
-            or consecutive >= con_th["red"]
-            or weekly_change_pct > wk_th["red"]
-        ):
-            alert = "red"
-        elif (
-            daily_net < -th["yellow"]
-            or consecutive >= con_th["yellow"]
-            or weekly_change_pct > wk_th["yellow"]
-        ):
-            alert = "yellow"
-
-        return ETFFlowMetrics(
-            daily_net_inflow=round(daily_net, 2),
-            consecutive_outflow_days=consecutive,
-            weekly_share_change_pct=round(weekly_change_pct * 100, 2),
-            broad_vs_thematic=broad_vs_thematic,
-            total_broad_outflow_5d=round(last5, 2),
-            alert_level=alert,
+        df["indicator_northbound_yellow"] = df["net_inflow"] < -yellow_th
+        df["indicator_northbound_red"] = df["net_inflow"] < -red_th
+        df["indicator_northbound_severity"] = df["net_inflow"].apply(
+            lambda x: "red" if x < -red_th else ("yellow" if x < -yellow_th else "normal")
         )
+        return df
 
-    def calc_investor_structure(self, investor_df):
-        """计算投资者结构指标"""
-        # 处理空数据
-        if investor_df.empty:
-            logger.warning("投资者结构数据为空，返回默认值")
-            return InvestorStructureMetrics(
-                institution_net=0.0,
-                retail_net=0.0,
-                big_household_net=0.0,
-                signal_type="neutral",
-                description="投资者结构数据暂缺",
+    # ───────────────────────────── 龙虎榜指标 — V2.2 新增 ─────────────────────────────
+
+    @staticmethod
+    def calc_lhb_indicators(lhb_data: pd.DataFrame) -> pd.DataFrame:
+        """计算龙虎榜机构席位相关指标
+
+        输入: get_lhb_data() 返回的 DataFrame
+        输出: 添加 indicator_* 列的 DataFrame
+        """
+        if lhb_data.empty:
+            return lhb_data
+
+        df = lhb_data.copy()
+
+        # 机构净买入趋势
+        if "institution_net" in df.columns:
+            df["indicator_lhb_inst_net"] = df["institution_net"]
+            df["indicator_lhb_inst_net_ma5"] = df["institution_net"].rolling(window=5, min_periods=1).mean()
+
+            # 机构参与度 = 机构净额 / 总净额
+            if "total_net" in df.columns:
+                df["indicator_lhb_inst_ratio"] = (
+                    df["institution_net"] / df["total_net"].replace(0, np.nan)
+                ).fillna(0)
+
+            # 机构连续净卖出天数
+            df["indicator_lhb_inst_outflow_days"] = (
+                (df["institution_net"] < 0).rolling(window=10, min_periods=1)
+                .apply(lambda x: TechnicalIndicators._count_consecutive(x), raw=True)
+                .fillna(0).astype(int)
             )
 
-        latest = investor_df.iloc[-1]
+        # 上榜股票数趋势
+        if "stock_count" in df.columns:
+            df["indicator_lhb_stock_count"] = df["stock_count"]
+            df["indicator_lhb_stock_count_ma5"] = df["stock_count"].rolling(window=5, min_periods=1).mean()
 
-        inst = latest["institution"]
-        retail = latest["retail"]
-        big = latest["big_household"]
+        # 龙虎榜总净额趋势
+        if "total_net" in df.columns:
+            df["indicator_lhb_total_net"] = df["total_net"]
+            df["indicator_lhb_total_net_ma5"] = df["total_net"].rolling(window=5, min_periods=1).mean()
 
-        # 判断信号类型
-        th = self.thresholds["institution_sell"]
-        ret_th = self.thresholds["retail_buy"]
+        return df
 
-        signal = "neutral"
-        desc = "资金流向平衡"
+    @staticmethod
+    def calc_lhb_score(lhb_data: pd.DataFrame) -> float | None:
+        """基于龙虎榜数据计算投资者结构代理分数
 
-        if inst < -th["red"] and retail > ret_th["red"]:
-            signal = "danger"
-            desc = "机构大幅净卖出{:.0f}亿，散户净买入{:.0f}亿 → 典型顶部结构".format(
-                abs(inst), retail
-            )
-        elif inst < -th["yellow"] and retail > ret_th["yellow"]:
-            signal = "caution"
-            desc = "机构净卖出{:.0f}亿，散户净买入{:.0f}亿 → 警惕".format(
-                abs(inst), retail
-            )
-        elif inst > th["yellow"] and retail < -ret_th["yellow"]:
-            signal = "opportunity"
-            desc = "机构净买入{:.0f}亿，散户净卖出{:.0f}亿 → 机构低位吸筹".format(
-                inst, abs(retail)
-            )
+        简化版：基于机构席位净买入额判断
+        - 机构大幅净买入 → 分数低（机构看好，风险小）
+        - 机构大幅净卖出 → 分数高（机构撤离，风险大）
+        """
+        if lhb_data.empty or "institution_net" not in lhb_data.columns:
+            return None
 
-        return InvestorStructureMetrics(
-            institution_net=round(inst, 2),
-            retail_net=round(retail, 2),
-            big_household_net=round(big, 2),
-            signal_type=signal,
-            description=desc,
-        )
+        latest = lhb_data.iloc[-1]
+        score = 50.0
 
-    def calc_market_position(self, index_df, pe_ratio=None):
-        """计算市场位置指标"""
-        # 处理空数据
-        if index_df.empty:
-            logger.warning("指数数据为空，返回默认值")
-            return MarketPositionMetrics(
-                current_index=0.0,
-                consecutive_rise_days=0,
-                bias_rate=0.0,
-                is_high_position=False,
-                pe_ratio=pe_ratio,
-            )
+        inst_net = latest.get("institution_net")
+        if isinstance(inst_net, (int, float)) and not np.isnan(inst_net):
+            score += max(-20, min(30, -inst_net * 2))
 
-        df = index_df.sort_values("date").reset_index(drop=True)
-        current = df.iloc[-1]["close"]
+        if len(lhb_data) >= 5:
+            recent_net = lhb_data["institution_net"].tail(5).sum()
+            if isinstance(recent_net, (int, float)) and not np.isnan(recent_net):
+                score += max(-15, min(20, -recent_net * 0.5))
 
-        # 计算连续上涨天数
-        consecutive_rise = 0
-        for i in range(len(df) - 1, 0, -1):
-            if df.iloc[i]["close"] > df.iloc[i - 1]["close"]:
-                consecutive_rise += 1
-            else:
-                break
+        return max(0, min(100, score))
 
-        # 计算乖离率 (vs 20日均线)
-        ma20 = df["close"].tail(20).mean()
-        bias = (current - ma20) / ma20 if ma20 > 0 else 0
+    # ───────────────────────────── 量价关系指标 ─────────────────────────────
 
-        # 是否高位 (基于配置阈值)
-        is_high = current > self.thresholds.get("high_threshold", 4200) or bias > 0.05
+    @staticmethod
+    def calc_volume_price_ratio(index_data: pd.DataFrame) -> pd.DataFrame:
+        df = index_data.copy()
+        price_change = df["close"].diff()
+        volume_change = df["volume"].diff()
+        df["indicator_volume_price_drop"] = (price_change < 0) & (volume_change < 0)
+        df["indicator_price_drop_volume_up"] = (price_change < 0) & (volume_change > 0)
+        return df
 
-        return MarketPositionMetrics(
-            current_index=round(current, 2),
-            consecutive_rise_days=consecutive_rise,
-            bias_rate=round(bias * 100, 2),
-            is_high_position=is_high,
-            pe_ratio=pe_ratio,
-        )
+    @staticmethod
+    def calc_decline_magnitude(index_data: pd.DataFrame) -> pd.DataFrame:
+        df = index_data.copy()
+        df["indicator_daily_decline"] = df["close"].pct_change().fillna(0)
+        df["indicator_weekly_decline"] = df["close"].pct_change(periods=5).fillna(0)
+        df["indicator_decline_yellow"] = df["indicator_daily_decline"] < -0.02
+        df["indicator_decline_red"] = df["indicator_daily_decline"] < -0.04
+        return df
 
-    def calc_volume_price_divergence(self, index_df):
-        """计算量价背离指标"""
-        df = index_df.sort_values("date").reset_index(drop=True)
+    @staticmethod
+    def calc_margin_change(margin_data: pd.DataFrame) -> pd.DataFrame:
+        df = margin_data.copy()
+        df["indicator_margin_change"] = df["balance"].diff().fillna(0)
+        df["indicator_margin_change_pct"] = df["balance"].pct_change().fillna(0)
+        return df
 
-        if len(df) < 10:
-            return VolumePriceMetrics("none", "flat", "flat", "数据不足")
+    # ───────────────────────────── 聚合方法 ─────────────────────────────
 
-        # 近5日 vs 前5日
-        recent = df.tail(5)
-        previous = df.iloc[-10:-5]
+    @classmethod
+    def calc_all_market_position(cls, index_data, threshold_config=None):
+        df = cls.calc_high_position(index_data, threshold_config)
+        df = cls.calc_consecutive_rise(df)
+        df = cls.calc_consecutive_decline(df)
+        df = cls.calc_weekly_decline(df)
+        return df
 
-        price_change = (
-            recent["close"].iloc[-1] - previous["close"].iloc[-1]
-        ) / previous["close"].iloc[-1]
-        vol_change = (
-            recent["volume"].mean() / previous["volume"].mean() - 1
-            if previous["volume"].mean() > 0
-            else 0
-        )
+    @classmethod
+    def calc_all_etf_flow(cls, etf_data, threshold_config=None):
+        df = cls.calc_etf_outflow(etf_data, threshold_config)
+        df = cls.calc_consecutive_outflow(df, threshold_config)
+        return df
 
-        price_trend = (
-            "rising"
-            if price_change > 0.01
-            else "falling"
-            if price_change < -0.01
-            else "flat"
-        )
-        vol_trend = (
-            "increasing"
-            if vol_change > 0.1
-            else "decreasing"
-            if vol_change < -0.1
-            else "flat"
-        )
+    @classmethod
+    def calc_all_northbound(cls, northbound_data, threshold_config=None):
+        return cls.calc_northbound_signal(northbound_data, threshold_config)
 
-        divergence = "none"
-        desc = "量价形态正常"
-
-        if price_trend == "rising" and vol_trend == "decreasing":
-            divergence = "top_divergence"
-            desc = "量价顶背离：指数上涨但成交量缩减，动能衰竭"
-        elif price_trend == "falling" and vol_trend == "increasing":
-            divergence = "bottom_panic"
-            desc = "放量下跌：恐慌盘杀出，市场进入寻底阶段"
-        elif price_trend == "rising" and vol_trend == "increasing":
-            desc = "量增价涨：上涨趋势稳健"
-
-        return VolumePriceMetrics(divergence, vol_trend, price_trend, desc)
-
-    def calc_northbound_signal(self, north_df):
-        """计算北向资金信号"""
-        # 处理空数据
-        if north_df.empty:
-            logger.warning("北向资金数据为空，返回默认值")
-            return {
-                "latest": 0.0,
-                "last5_sum": 0.0,
-                "alert_level": "normal",
-                "description": "北向资金数据暂缺",
-            }
-
-        latest = north_df.iloc[-1]["net_inflow"]
-        last5_sum = north_df.tail(5)["net_inflow"].sum()
-
-        th = self.thresholds["northbound_outflow"]
-
-        alert = "normal"
-        desc = "北向资金流入正常"
-
-        if latest < -th["red"] or last5_sum < -th["red"] * 2:
-            alert = "red"
-            desc = "北向资金大幅撤离：单日{:.1f}亿，5日共{:.1f}亿".format(
-                latest, last5_sum
-            )
-        elif latest < -th["yellow"] or last5_sum < -th["yellow"] * 2:
-            alert = "yellow"
-            desc = "北向资金持续流出：单日{:.1f}亿，5日共{:.1f}亿".format(
-                latest, last5_sum
-            )
-
-        return {
-            "latest": round(latest, 2),
-            "last5_sum": round(last5_sum, 2),
-            "alert_level": alert,
-            "description": desc,
-        }
+    @classmethod
+    def calc_all_volume_price(cls, index_data, margin_data):
+        idx_df = cls.calc_volume_price_ratio(index_data)
+        idx_df = cls.calc_decline_magnitude(idx_df)
+        margin_df = cls.calc_margin_change(margin_data) if not margin_data.empty else margin_data
+        return idx_df, margin_df

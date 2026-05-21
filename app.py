@@ -1,54 +1,70 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+"""FastAPI 应用入口 V2.2 — 龙虎榜数据诚信版
 """
-ETF 赎回预警系统 - Web 应用入口
+from __future__ import annotations
 
-启动方式:
-    uvicorn app:app --reload --port 8000
-
-访问:
-    http://localhost:8000
-    http://localhost:8000/docs (API 文档)
-"""
-from __future__ import print_function, unicode_literals
-
-import os
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from core.config import get_config
+from core.database import get_db
 from routers import analysis
 
-# 创建 FastAPI 应用
-app = FastAPI(
-    title="ETF 赎回预警系统",
-    description="基于四维预警指标体系 + 五步法评分决策的A股指数下跌预判工具",
-    version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
-
-# 注册 API 路由
-app.include_router(analysis.router, prefix="/api", tags=["分析"])
-
-# 静态文件目录
-static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-
-# 挂载静态文件
-if os.path.exists(static_dir):
-    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+logger = logging.getLogger(__name__)
 
 
-@app.get("/")
-async def root():
-    """返回前端页面"""
-    index_path = os.path.join(static_dir, "index.html")
-    if os.path.exists(index_path):
-        return FileResponse(index_path)
-    return {"message": "ETF 赎回预警系统 API", "docs": "/docs"}
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        logger.info("ETF Predictor V2.2 starting up...")
+        try:
+            db = get_db()
+            logger.info(f"Database ready: {db.config.url.split('://')[0]}")
+        except Exception as e:
+            logger.warning(f"Database not available: {e}")
+        yield
+        logger.info("Shutting down...")
+        try:
+            get_db().close()
+        except Exception:
+            pass
 
+    app = FastAPI(
+        title="ETF 赎回预警系统 V2.2",
+        description="基于五维指标体系的股票型ETF赎回预警分析API — 龙虎榜数据诚信版",
+        version="2.2.0",
+        docs_url="/docs", redoc_url="/redoc",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"], allow_credentials=True,
+        allow_methods=["*"], allow_headers=["*"],
+    )
+    app.include_router(analysis.router)
+    static_dir = Path("./static")
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory="static"), name="static")
+
+    @app.get("/", tags=["root"])
+    async def root():
+        return {
+            "name": "ETF 赎回预警系统 V2.2",
+            "version": "2.2.0",
+            "principle": "数据诚信 — 龙虎榜机构席位数据 → 投资者结构维度",
+            "docs": "/docs",
+            "api_prefix": "/api/v2",
+        }
+
+    return app
+
+
+app = create_app()
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host="0.0.0.0", port=8000)
